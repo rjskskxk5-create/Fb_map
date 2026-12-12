@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Facebook Marketplace — карта</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{--bg:#17212b;--card:#1e2b3a;--text:#e8eef4;--hint:#8fa3b5;--btn:#2aabee;--btn-text:#fff;--accent:#2aabee;--line:#2b3b4d}
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  .wrap{padding:12px;max-width:720px;margin:0 auto}
+  h1{font-size:17px;margin:4px 0 2px}
+  .sub{color:var(--hint);font-size:13px;margin-bottom:10px}
+  .presets{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .presets button,.chip{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer}
+  input[type=text],input[type=number]{width:100%;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:15px;outline:none;margin:4px 0 10px}
+  label{font-size:13px;color:var(--hint)}
+  #map{height:340px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#243447}
+  .leaflet-container{background:#243447}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .radius-wrap{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+  .radius-val{font-weight:700;color:var(--accent)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+  .chip.on{background:var(--btn);color:var(--btn-text);border-color:var(--btn)}
+  #suggest{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:-6px 0 10px}
+  #suggest div{padding:10px 12px;font-size:14px;border-top:1px solid var(--line);cursor:pointer}
+  #suggest div:first-child{border-top:none}
+  #status{font-size:13px;color:var(--hint);min-height:18px;margin:6px 2px;word-break:break-all}
+  #saveBtn{width:100%;background:var(--btn);color:var(--btn-text);border:none;border-radius:12px;padding:14px;font-size:16px;font-weight:600;cursor:pointer;margin-top:6px}
+  .err{color:#ff7a7a}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📘 Facebook Marketplace</h1>
+  <div class="sub" id="subtitle">Выбери город и радиус на карте</div>
+  <label>Город</label>
+  <input id="cityInput" type="text" placeholder="Київ, Львів, Варшава…" autocomplete="off">
+  <div id="suggest" style="display:none"></div>
+  <div class="presets" id="presets"></div>
+  <div id="map"></div>
+  <div class="radius-wrap">
+    <div>Радиус поиска: <span class="radius-val" id="radiusVal">30 км</span></div>
+    <input id="radiusRange" type="range" min="0" max="6" step="1" value="3">
+    <div style="font-size:12px;color:var(--hint)" id="radiusHint">1 · 5 · 10 · 30 · 50 · 100 · 200 км</div>
+  </div>
+  <label>Категория</label>
+  <div class="chips" id="catChips"></div>
+  <label>Ключевые слова</label>
+  <input id="queryInput" type="text" placeholder="iphone 16 pro (можно пусто — вся категория)">
+  <div class="row">
+    <div><label>Цена от, грн</label><input id="priceMin" type="number" min="0" inputmode="numeric" placeholder="необязательно"></div>
+    <div><label>Цена до, грн</label><input id="priceMax" type="number" min="0" inputmode="numeric" placeholder="необязательно"></div>
+  </div>
+  <div id="status"></div>
+  <button id="saveBtn">Сохранить подписку</button>
+</div>
+<script>
+(function(){
+  "use strict";
+  var tg=(window.Telegram&&window.Telegram.WebApp)?window.Telegram.WebApp:null;
+  if(tg){tg.ready();try{tg.expand();}catch(e){}}
+  function applyTheme(){
+    var tp=(tg&&tg.themeParams)||{};var dark=!tg||tg.colorScheme!=="light";var root=document.documentElement.style;
+    function set(n,v){if(v)root.setProperty(n,v);}
+    set("--bg",tp.bg_color||(dark?"#17212b":"#ffffff"));
+    set("--card",tp.secondary_bg_color||(dark?"#1e2b3a":"#f1f1f1"));
+    set("--text",tp.text_color||(dark?"#e8eef4":"#000000"));
+    set("--hint",tp.hint_color||(dark?"#8fa3b5":"#999999"));
+    set("--btn",tp.button_color||"#2aabee");set("--btn-text",tp.button_text_color||"#ffffff");
+    set("--accent",tp.link_color||"#2aabee");set("--line",dark?"#2b3b4d":"#e4e4e4");
+  }
+  applyTheme();if(tg&&tg.onEvent)tg.onEvent("themeChanged",applyTheme);
+  var qs=new URLSearchParams(location.search);
+  var isVip=qs.get("vip")==="1";var lang=qs.get("lang")||"ru";
+  var TEXT={
+    ru:{pick:"Отметь точку на карте или выбери город",chosen:"Выбрано: ",km:" км",needPoint:"Сначала выбери город или точку на карте",saved:"Подписка отправлена боту",all:"Все категории",cap:"На твоём тарифе радиус — до 30 км. VIP: до 200 км."},
+    uk:{pick:"Познач точку на карті або обери місто",chosen:"Обрано: ",km:" км",needPoint:"Спочатку обери місто або точку на карті",saved:"Підписку надіслано боту",all:"Всі категорії",cap:"На твоєму тарифі радіус — до 30 км. VIP: до 200 км."},
+    en:{pick:"Tap a point on the map or pick a city",chosen:"Selected: ",km:" km",needPoint:"Pick a city or a point on the map first",saved:"Subscription sent to the bot",all:"All categories",cap:"On your plan the radius is up to 30 km. VIP: up to 200 km."}};
+  var T=TEXT[lang]||TEXT.ru;
+  document.getElementById("subtitle").textContent=T.pick;
+  if(!isVip)document.getElementById("radiusHint").textContent=T.cap;
+  var RADII=[1,5,10,30,50,100,200];
+  var PRESETS=[{name:"Київ",lat:50.4501,lon:30.5234},{name:"Львів",lat:49.8397,lon:24.0297},{name:"Одеса",lat:46.4825,lon:30.7233},{name:"Харків",lat:49.9935,lon:36.2304},{name:"Дніпро",lat:48.4647,lon:35.0462},{name:"Варшава",lat:52.2297,lon:21.0122}];
+  var CATS=[["",T.all],["el","💻 Электроника"],["ph","📱 Телефоны"],["pc","🖥 ПК и ноутбуки"],["auto","🚗 Авто и мото"],["home","🛋 Мебель и дом"],["cloth","👕 Одежда и обувь"],["game","🎮 Игры и хобби"],["free","🎁 Бесплатно"]];
+  var state={lat:null,lon:null,place:"",radius:30,category:""};
+  var map=L.map("map").setView([50.45,30.52],10);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(map);
+  var marker=null,circle=null;
+  function setPoint(lat,lon,place,fit){
+    state.lat=lat;state.lon=lon;if(place)state.place=place;
+    if(!marker)marker=L.marker([lat,lon]).addTo(map);marker.setLatLng([lat,lon]);
+    if(!circle)circle=L.circle([lat,lon],{radius:state.radius*1000,color:"#2aabee",weight:2,fillOpacity:0.12}).addTo(map);
+    circle.setLatLng([lat,lon]);circle.setRadius(state.radius*1000);
+    if(fit){var b=circle.getBounds();if(b&&b.isValid())map.fitBounds(b.pad(0.05));else map.setView([lat,lon],11);}
+    var label=state.place||(lat.toFixed(4)+", "+lon.toFixed(4));
+    var st=document.getElementById("status");st.className="";st.textContent=T.chosen+label+" · "+state.radius+T.km;
+  }
+  map.on("click",function(e){setPoint(e.latlng.lat,e.latlng.lng,"",false);});
+  var presetsEl=document.getElementById("presets");
+  PRESETS.forEach(function(p){var b=document.createElement("button");b.textContent=p.name;
+    b.onclick=function(){document.getElementById("cityInput").value=p.name;setPoint(p.lat,p.lon,p.name,true);};presetsEl.appendChild(b);});
+  var range=document.getElementById("radiusRange");var radiusVal=document.getElementById("radiusVal");
+  function applyRadius(){
+    var idx=parseInt(range.value,10);var r=RADII[idx];if(!isVip&&r>30)r=30;state.radius=r;
+    radiusVal.textContent=r+T.km;if(circle)circle.setRadius(r*1000);
+    if(state.lat!==null)setPoint(state.lat,state.lon,"",false);
+  }
+  range.addEventListener("input",function(){
+    var idx=parseInt(range.value,10);
+    if(!isVip&&RADII[idx]>30){range.value=String(RADII.indexOf(30));applyRadius();return;}
+    applyRadius();
+  });
+  applyRadius();
+  var chipsEl=document.getElementById("catChips");
+  CATS.forEach(function(c,i){var b=document.createElement("button");b.className="chip"+(i===0?" on":"");b.textContent=c[1];
+    b.onclick=function(){state.category=c[0];chipsEl.querySelectorAll(".chip").forEach(function(x){x.classList.remove("on");});b.classList.add("on");};
+    chipsEl.appendChild(b);});
+  var cityInput=document.getElementById("cityInput");var suggest=document.getElementById("suggest");var timer=null;
+  function hideSuggest(){suggest.style.display="none";suggest.innerHTML="";}
+  cityInput.addEventListener("input",function(){
+    var q=cityInput.value.trim();clearTimeout(timer);if(q.length<3){hideSuggest();return;}
+    timer=setTimeout(function(){
+      var url="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q="+encodeURIComponent(q);
+      fetch(url,{headers:{"Accept":"application/json"}}).then(function(r){return r.json();}).then(function(arr){
+        if(!arr||!arr.length){hideSuggest();return;}
+        suggest.innerHTML="";
+        arr.forEach(function(item){var d=document.createElement("div");d.textContent=item.display_name;
+          d.onclick=function(){hideSuggest();cityInput.value=item.display_name.split(",")[0];setPoint(parseFloat(item.lat),parseFloat(item.lon),item.display_name,true);};
+          suggest.appendChild(d);});
+        suggest.style.display="block";
+      }).catch(function(){hideSuggest();});
+    },400);
+  });
+  document.addEventListener("click",function(e){if(!suggest.contains(e.target)&&e.target!==cityInput)hideSuggest();});
+  document.getElementById("saveBtn").onclick=function(){
+    var statusEl=document.getElementById("status");
+    if(state.lat===null){statusEl.textContent=T.needPoint;statusEl.className="err";return;}
+    function num(id){var v=document.getElementById(id).value.trim();if(!v)return null;var n=parseInt(v,10);return isNaN(n)?null:n;}
+    var payload={action:"fb_sub",lat:state.lat,lon:state.lon,radius_km:state.radius,
+      place:state.place||cityInput.value.trim(),category:state.category,
+      query:document.getElementById("queryInput").value.trim(),price_min:num("priceMin"),price_max:num("priceMax")};
+    var data=JSON.stringify(payload);
+    statusEl.textContent=T.saved;statusEl.className="";
+    if(tg&&tg.sendData){tg.sendData(data);setTimeout(function(){tg.close();},300);}
+    else{statusEl.textContent=data;}
+  };
+})();
+</script>
+</body>
+</html>
