@@ -38,6 +38,8 @@
 <div class="wrap">
   <h1>📘 Facebook Marketplace</h1>
   <div class="sub" id="subtitle">Выбери город и радиус на карте</div>
+  <label id="regionLabel">🌍 Режим поиска</label>
+  <div class="chips" id="regionChips"></div>
   <label>Город</label>
   <input id="cityInput" type="text" placeholder="Київ, Львів, Варшава…" autocomplete="off">
   <div id="suggest" style="display:none"></div>
@@ -78,16 +80,34 @@
   var qs=new URLSearchParams(location.search);
   var isVip=qs.get("vip")==="1";var lang=qs.get("lang")||"ru";
   var TEXT={
-    ru:{pick:"Отметь точку на карте или выбери город",chosen:"Выбрано: ",km:" км",needPoint:"Сначала выбери город или точку на карте",saved:"Подписка отправлена боту",all:"Все категории",cap:"На твоём тарифе радиус — до 30 км. VIP: до 200 км."},
-    uk:{pick:"Познач точку на карті або обери місто",chosen:"Обрано: ",km:" км",needPoint:"Спочатку обери місто або точку на карті",saved:"Підписку надіслано боту",all:"Всі категорії",cap:"На твоєму тарифі радіус — до 30 км. VIP: до 200 км."},
-    en:{pick:"Tap a point on the map or pick a city",chosen:"Selected: ",km:" km",needPoint:"Pick a city or a point on the map first",saved:"Subscription sent to the bot",all:"All categories",cap:"On your plan the radius is up to 30 km. VIP: up to 200 km."}};
+    ru:{pick:"Отметь точку на карте или выбери город",chosen:"Выбрано: ",km:" км",needPoint:"Сначала выбери город или точку на карте",saved:"Подписка отправлена боту",all:"Все категории",cap:"На твоём тарифе радиус — до 30 км. VIP: до 200 км.",region:"🌍 Режим поиска",cityMode:"📍 Выбранный город",euMode:"🇪🇺 Весь ЕС",usMode:"🇺🇸 Весь США",globalMode:"🌍 Весь мир",euHint:"🇪🇺 Весь ЕС: Варшава, Берлин, Прага, Париж, Мадрид, Амстердам, Лондон (по очереди, радиус 100 км)",usHint:"🇺🇸 Весь США: Нью-Йорк, Лос-Анджелес, Чикаго, Хьюстон, Майами (по очереди, радиус 100 км)",globalHint:"🌍 Весь мир: ЕС + США + Украина (по очереди, радиус 100 км)",vipOnly:"Режимы ЕС/США/Мир доступны на тарифе VIP."},
+    uk:{pick:"Познач точку на карті або обери місто",chosen:"Обрано: ",km:" км",needPoint:"Спочатку обери місто або точку на карті",saved:"Підписку надіслано боту",all:"Всі категорії",cap:"На твоєму тарифі радіус — до 30 км. VIP: до 200 км.",region:"🌍 Режим пошуку",cityMode:"📍 Обране місто",euMode:"🇪🇺 Вся Європа (ЄС)",usMode:"🇺🇸 Вся Америка (США)",globalMode:"🌍 Весь світ",euHint:"🇪🇺 Вся Європа: Варшава, Берлін, Прага, Париж, Мадрид, Амстердам, Лондон (по черзі, радіус 100 км)",usHint:"🇺🇸 Вся Америка: Нью-Йорк, Лос-Анджелес, Чикаго, Х'юстон, Маямі (по черзі, радіус 100 км)",globalHint:"🌍 Весь світ: ЄС + США + Україна (по черзі, радіус 100 км)",vipOnly:"Режими Європа/Америка/Світ доступні на тарифі VIP."},
+    en:{pick:"Tap a point on the map or pick a city",chosen:"Selected: ",km:" km",needPoint:"Pick a city or a point on the map first",saved:"Subscription sent to the bot",all:"All categories",cap:"On your plan the radius is up to 30 km. VIP: up to 200 km.",region:"🌍 Search mode",cityMode:"📍 Selected city",euMode:"🇪🇺 All EU",usMode:"🇺🇸 All US",globalMode:"🌍 Worldwide",euHint:"🇪🇺 All EU: Warsaw, Berlin, Prague, Paris, Madrid, Amsterdam, London (in turn, radius 100 km)",usHint:"🇺🇸 All US: New York, Los Angeles, Chicago, Houston, Miami (in turn, radius 100 km)",globalHint:"🌍 Worldwide: EU + US + Ukraine (in turn, radius 100 km)",vipOnly:"EU/US/Worldwide modes require the VIP plan."}};
   var T=TEXT[lang]||TEXT.ru;
   document.getElementById("subtitle").textContent=T.pick;
   if(!isVip)document.getElementById("radiusHint").textContent=T.cap;
   var RADII=[1,5,10,30,50,100,200];
   var PRESETS=[{name:"Київ",lat:50.4501,lon:30.5234},{name:"Львів",lat:49.8397,lon:24.0297},{name:"Одеса",lat:46.4825,lon:30.7233},{name:"Харків",lat:49.9935,lon:36.2304},{name:"Дніпро",lat:48.4647,lon:35.0462},{name:"Варшава",lat:52.2297,lon:21.0122}];
   var CATS=[["",T.all],["el","💻 Электроника"],["ph","📱 Телефоны"],["pc","🖥 ПК и ноутбуки"],["auto","🚗 Авто и мото"],["home","🛋 Мебель и дом"],["cloth","👕 Одежда и обувь"],["game","🎮 Игры и хобби"],["free","🎁 Бесплатно"]];
-  var state={lat:null,lon:null,place:"",radius:30,category:""};
+  var state={lat:null,lon:null,place:"",radius:30,category:"",region_mode:"city"};
+  document.getElementById("regionLabel").textContent=T.region;
+  var regionChips=document.getElementById("regionChips");
+  [["city",T.cityMode],["eu",T.euMode],["us",T.usMode],["global",T.globalMode]].forEach(function(r,i){
+    var b=document.createElement("button");b.className="chip"+(i===0?" on":"");b.textContent=r[1];b.dataset.mode=r[0];
+    if(r[0]!=="city"&&!isVip){b.style.opacity="0.45";}
+    b.onclick=function(){
+      if(r[0]!=="city"&&!isVip){var st0=document.getElementById("status");st0.textContent=T.vipOnly;st0.className="err";return;}
+      state.region_mode=r[0];
+      regionChips.querySelectorAll(".chip").forEach(function(x){x.classList.remove("on");});
+      b.classList.add("on");
+      var multi=r[0]!=="city";
+      document.getElementById("cityInput").disabled=multi;
+      document.getElementById("map").style.opacity=multi?"0.45":"1";
+      var st=document.getElementById("status");st.className="";
+      st.textContent=multi?(r[0]==="eu"?T.euHint:(r[0]==="us"?T.usHint:T.globalHint)):(state.lat!==null?(T.chosen+(state.place||"")+" · "+state.radius+T.km):T.pick);
+    };
+    regionChips.appendChild(b);
+  });
   var map=L.map("map").setView([50.45,30.52],10);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(map);
   var marker=null,circle=null;
@@ -139,10 +159,11 @@
   document.addEventListener("click",function(e){if(!suggest.contains(e.target)&&e.target!==cityInput)hideSuggest();});
   document.getElementById("saveBtn").onclick=function(){
     var statusEl=document.getElementById("status");
-    if(state.lat===null){statusEl.textContent=T.needPoint;statusEl.className="err";return;}
+    if(state.region_mode==="city"&&state.lat===null){statusEl.textContent=T.needPoint;statusEl.className="err";return;}
     function num(id){var v=document.getElementById(id).value.trim();if(!v)return null;var n=parseInt(v,10);return isNaN(n)?null:n;}
     var payload={action:"fb_sub",lat:state.lat,lon:state.lon,radius_km:state.radius,
-      place:state.place||cityInput.value.trim(),category:state.category,
+      place:state.region_mode==="city"?(state.place||cityInput.value.trim()):"",
+      region_mode:state.region_mode,category:state.category,
       query:document.getElementById("queryInput").value.trim(),price_min:num("priceMin"),price_max:num("priceMax")};
     var data=JSON.stringify(payload);
     statusEl.textContent=T.saved;statusEl.className="";
